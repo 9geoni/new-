@@ -316,6 +316,7 @@ export class Room {
       hostId: this.hostId,
       me: id,
       seq: this.seq,
+      resultMs: this.config.resultMs,
       minPlayers: MIN_PLAYERS,
       maxPlayers: MAX_PLAYERS,
       members: this.members.map((m) => ({
