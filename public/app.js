@@ -15,6 +15,9 @@ let resultKey = null;
 let resultStart = 0;
 let pending = false;
 let replaced = false; // 같은 자리로 다른 창이 접속함
+let prevState = null; // 연출용: 직전 상태와 비교한다
+let fx = {}; // 이번 그리기에서 재생할 연출
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- 도우미 ----------
 
@@ -128,6 +131,8 @@ socket.on('replaced', () => {
 });
 
 socket.on('state', (st) => {
+  fx = computeFx(prevState, st);
+  prevState = st;
   state = st;
   render();
 });
@@ -299,19 +304,31 @@ function seatPosition(rel, n, narrow) {
   return { x: 50 + rx * Math.cos(angle), y: 50 + ry * Math.sin(angle) };
 }
 
+function dealClass(id, i) {
+  const from = fx.newCards?.[id];
+  if (from === undefined || i < from) return '';
+  return ' deal';
+}
+function dealDelay(id, i) {
+  const from = fx.newCards?.[id] ?? 0;
+  return fx.newRound ? `animation-delay:${(i * (fx.seatCount ?? 1) + (fx.seatOrder?.[id] ?? 0)) * 70}ms` : `animation-delay:${(i - from) * 70}ms`;
+}
+
 function miniCards(seat) {
   if (!seat.inRound) return h('div', { class: 'mini-cards' });
   if (seat.hand) {
     return h(
       'div',
       { class: 'mini-cards' },
-      seat.hand.map((v) => h('span', { class: 'mini-card face' + (v < 0 ? ' neg' : '') }, v)),
+      seat.hand.map((v, i) =>
+        h('span', { class: 'mini-card face' + (v < 0 ? ' neg' : '') + (fx.flip?.has(seat.id) ? ' flip' : dealClass(seat.id, i)), style: dealDelay(seat.id, i) }, v),
+      ),
     );
   }
   return h(
     'div',
     { class: 'mini-cards' },
-    Array.from({ length: seat.cardCount }, () => h('span', { class: 'mini-card back' })),
+    Array.from({ length: seat.cardCount }, (_, i) => h('span', { class: 'mini-card back' + dealClass(seat.id, i), style: dealDelay(seat.id, i) })),
   );
 }
 
@@ -377,8 +394,8 @@ function renderGame() {
   const center = h(
     'div',
     { class: 'center' },
-    h('div', { class: 'dice', id: 'dice' }, h('small', {}, 'TARGET'), h('b', {}, g.target)),
-    h('div', { class: 'pot' }, '팟 ', h('b', {}, fmt(g.pot))),
+    h('div', { class: 'dice' + (fx.newRound ? ' rolling' : ''), id: 'dice' }, h('small', {}, 'TARGET'), h('b', {}, g.target)),
+    h('div', { class: 'pot' + (fx.potUp ? ' bump' : ''), id: 'pot' }, '팟 ', h('b', {}, fmt(g.pot))),
     g.carry > 0 ? h('div', { class: 'deck-count' }, `이월 ${fmt(g.carry)}칩 포함`) : null,
     isBetPhase(g) && g.currentBet > 0 ? h('div', { class: 'deck-count' }, `현재 배팅 ${fmt(g.currentBet)}칩`) : null,
     h('div', { class: 'deck-count' }, `덱 ${g.deckCount}장`),
@@ -420,7 +437,9 @@ function renderMyArea(g, me, isMyTurn) {
     h(
       'div',
       { class: 'my-hand' },
-      (me.hand ?? []).map((v) => h('div', { class: 'card' + (v < 0 ? ' neg' : ''), 'data-v': v }, v)),
+      (me.hand ?? []).map((v, i) =>
+        h('div', { class: 'card' + (v < 0 ? ' neg' : '') + dealClass(me.id, i), 'data-v': v, style: dealDelay(me.id, i) }, v),
+      ),
     ),
     h(
       'div',
@@ -546,11 +565,14 @@ function renderResult(g) {
     if (s.folded) note = h('span', { class: 'badge' }, '폴드');
     else if (t !== undefined && t > g.target) note = h('span', { class: 'bust' }, '초과');
     else if (winners.has(s.id)) note = h('span', { class: 'win' }, '승리');
+    const flip = fx.resultIn || fx.flip?.has(s.id);
     return h(
       'li',
-      {},
+      { class: winners.has(s.id) && fx.resultIn ? 'glow' : '' },
       h('span', { class: 'nm' }, s.name),
-      s.hand ? h('span', { class: 'mini-cards' }, s.hand.map((v) => h('span', { class: 'mini-card face' + (v < 0 ? ' neg' : '') }, v))) : h('span', { class: 'badge' }, '비공개'),
+      s.hand
+        ? h('span', { class: 'mini-cards' }, s.hand.map((v, i) => h('span', { class: 'mini-card face' + (v < 0 ? ' neg' : '') + (flip ? ' flip' : ''), style: flip ? `animation-delay:${i * 90}ms` : '' }, v)))
+        : h('span', { class: 'badge' }, '비공개'),
       h('b', {}, t !== undefined ? t : '?'),
       note,
     );
@@ -603,7 +625,8 @@ function renderGameOver(g) {
       { class: 'modal' },
       h('h2', { style: 'text-align:center' }, '게임 종료'),
       g.forced ? h('p', { style: 'text-align:center' }, '연결된 사람이 부족해 게임을 끝냈습니다.') : null,
-      h('div', { class: 'winner-big' }, winners.filter(Boolean).map(nameOf).join(', ') + (winners.length > 1 ? ' 공동 우승' : ' 우승')),
+      fx.gameOverIn ? confetti() : null,
+      h('div', { class: 'winner-big' + (fx.gameOverIn ? ' pop' : '') }, winners.filter(Boolean).map(nameOf).join(', ') + (winners.length > 1 ? ' 공동 우승' : ' 우승')),
       h(
         'ul',
         { class: 'result-list' },
@@ -674,6 +697,94 @@ function closeModal() {
 
 // ---------- 그리기 ----------
 
+// 직전 상태와 비교해 이번에 재생할 연출을 정한다
+function computeFx(prev, next) {
+  const out = {};
+  if (reduceMotion) return out;
+  const pg = prev?.game;
+  const g = next?.game;
+  if (!g) return out;
+  if (!pg || pg.round !== g.round) {
+    out.newRound = true;
+    out.newCards = {};
+    out.seatOrder = {};
+    const order = g.seats.filter((x) => x.inRound);
+    out.seatCount = order.length;
+    order.forEach((x, i) => {
+      out.newCards[x.id] = 0;
+      out.seatOrder[x.id] = i;
+    });
+    return out;
+  }
+  out.newCards = {};
+  out.bets = [];
+  for (const s of g.seats) {
+    const ps = pg.seats.find((x) => x.id === s.id);
+    if (!ps) continue;
+    if ((s.cardCount ?? 0) > (ps.cardCount ?? 0)) out.newCards[s.id] = ps.cardCount ?? 0;
+    if (s.contributed > (ps.contributed ?? 0)) out.bets.push(s.id);
+    if (s.hand && !ps.hand) (out.flip ??= new Set()).add(s.id);
+  }
+  out.potUp = g.pot > pg.pot;
+  out.resultIn = g.phase === 'result' && pg.phase !== 'result';
+  out.gameOverIn = g.phase === 'gameover' && pg.phase !== 'gameover';
+  return out;
+}
+
+function confetti() {
+  const colors = ['#e8b64c', '#f6f0e1', '#2e9e62', '#c8372d', '#6f9be0'];
+  return h(
+    'div',
+    { class: 'confetti', 'aria-hidden': 'true' },
+    Array.from({ length: 40 }, (_, i) =>
+      h('i', {
+        style: `left:${(i * 37) % 100}%;background:${colors[i % colors.length]};animation-delay:${(i % 10) * 60}ms;animation-duration:${1200 + ((i * 53) % 900)}ms`,
+      }),
+    ),
+  );
+}
+
+// 배팅한 자리에서 팟으로 칩이 날아가는 연출
+function flyChips() {
+  if (!fx.bets?.length) return;
+  const table = app.querySelector('.table');
+  const pot = app.querySelector('#pot');
+  if (!table || !pot) return;
+  const tb = table.getBoundingClientRect();
+  const pb = pot.getBoundingClientRect();
+  for (const id of fx.bets) {
+    const from = id === state.me ? app.querySelector('.me-area .chips') : table.querySelector(`.seat[data-id="${id}"] .chips`);
+    if (!from) continue;
+    const fb = from.getBoundingClientRect();
+    const chip = h('span', { class: 'chip-fly' });
+    chip.style.left = `${fb.left + fb.width / 2 - tb.left}px`;
+    chip.style.top = `${fb.top + fb.height / 2 - tb.top}px`;
+    chip.style.setProperty('--dx', `${pb.left + pb.width / 2 - fb.left - fb.width / 2}px`);
+    chip.style.setProperty('--dy', `${pb.top + pb.height / 2 - fb.top - fb.height / 2}px`);
+    table.append(chip);
+    chip.addEventListener('animationend', () => chip.remove());
+  }
+}
+
+// 주사위가 굴러가는 동안 숫자를 바꿔 보여준다 (화면에서만, 서버 진행과 무관)
+function rollDice() {
+  if (!fx.newRound) return;
+  const b = app.querySelector('#dice b');
+  if (!b) return;
+  const final = b.textContent;
+  const faces = [5, 7, 9, 10, 11, 12];
+  let n = 0;
+  const t = setInterval(() => {
+    const cur = app.querySelector('#dice b');
+    if (!cur || ++n > 9) {
+      clearInterval(t);
+      if (cur) cur.textContent = state?.game?.target ?? final;
+      return;
+    }
+    cur.textContent = faces[Math.floor(Math.random() * faces.length)];
+  }, 70);
+}
+
 function render() {
   const active = document.activeElement;
   const refocusAmount = active?.closest?.('.amount-box') && active.tagName === 'INPUT';
@@ -709,6 +820,9 @@ function render() {
   app.dataset.view = state ? state.status : 'home';
   app.replaceChildren(...frag);
   if (refocusAmount) app.querySelector('.amount-box input')?.focus();
+  flyChips();
+  rollDice();
+  fx = {};
 }
 
 window.addEventListener('resize', () => state?.game && render());
