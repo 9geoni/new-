@@ -1,0 +1,15 @@
+{
+  "name": "target-card-game",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TARGET: 목표 숫자에 가장 가까운 합을 노리는 실시간 카드 배팅 게임",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server/index.js",
+    "dev": "node --watch src/server/index.js",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
