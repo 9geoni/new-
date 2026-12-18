@@ -5,4 +5,4 @@
 
 | # | 작업 | 작성 | 검토 | 상태 | 완료 조건 |
 |---|---|---|---|---|---|
-| 1 | 게임 기획서 작성 (`docs/DESIGN.md`) | Codex | Claude Code | changes | 장르, 핵심 루프, 조작, 목표 범위가 정해짐 |
+| 1 | 게임 기획서 작성 (`docs/DESIGN.md`) | Codex, Claude Code(칩 배팅) | Codex (거부 시 오너) | review | 장르, 핵심 루프, 조작, 목표 범위가 정해짐 |
