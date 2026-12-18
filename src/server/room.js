@@ -135,6 +135,7 @@ export class Room {
   resume(token, socketId) {
     const m = this.memberByToken(token);
     if (!m || m.left) fail('NO_SEAT', '돌아갈 자리가 없습니다');
+    m.replacedSocketId = m.socketId && m.socketId !== socketId ? m.socketId : null;
     m.graceTimer = this.cancel(m.graceTimer);
     m.connected = true;
     m.away = false;
@@ -151,9 +152,11 @@ export class Room {
   }
 
   /** 연결이 끊김: 30초 기다린 뒤 자리 비움 처리 */
-  disconnect(id) {
+  disconnect(id, socketId) {
     const m = this.member(id);
     if (!m || m.left) return;
+    // 다른 창으로 다시 접속한 뒤 예전 창이 끊긴 경우는 무시한다
+    if (socketId && m.socketId !== socketId) return;
     m.connected = false;
     m.socketId = null;
     m.graceTimer = this.cancel(m.graceTimer);

@@ -14,6 +14,7 @@ let betKey = null; // 입력값을 초기화할 시점 판단용
 let resultKey = null;
 let resultStart = 0;
 let pending = false;
+let replaced = false; // 같은 자리로 다른 창이 접속함
 
 // ---------- 도우미 ----------
 
@@ -116,7 +117,14 @@ socket.on('connect', async () => {
 });
 
 socket.on('disconnect', () => {
-  if (state) toast('연결이 끊겼습니다. 다시 연결하는 중…', true);
+  if (state && !replaced) toast('연결이 끊겼습니다. 다시 연결하는 중…', true);
+});
+
+socket.on('replaced', () => {
+  state = null;
+  replaced = true;
+  socket.disconnect();
+  render();
 });
 
 socket.on('state', (st) => {
@@ -678,6 +686,17 @@ function render() {
   }
 
   const frag = [];
+  if (replaced) {
+    app.dataset.view = 'replaced';
+    app.replaceChildren(
+      h('div', { class: 'screen' }, h('div', { class: 'panel', style: 'text-align:center' },
+        h('h2', {}, '다른 창에서 접속했습니다'),
+        h('p', { class: 'hint' }, '이 창은 더 이상 게임에 연결되어 있지 않습니다.'),
+        h('button', { class: 'btn btn-gold', style: 'margin-top:16px', onclick: () => location.reload() }, '이 창에서 다시 접속'),
+      )),
+    );
+    return;
+  }
   if (!state) frag.push(renderHome());
   else if (state.status === 'lobby') frag.push(renderLobby());
   else if (state.game) {

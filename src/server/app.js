@@ -60,6 +60,9 @@ export function createServer(config = {}) {
 
     const requireRoom = () => {
       if (!room || room.disposed || !memberId) throw new RoomError('NO_ROOM', '방에 들어가 있지 않습니다');
+      if (room.member(memberId)?.socketId !== socket.id) {
+        throw new RoomError('REPLACED', '다른 창에서 접속 중입니다');
+      }
       return room;
     };
 
@@ -89,6 +92,7 @@ export function createServer(config = {}) {
         const r = rooms.get(String(msg?.code ?? '').toUpperCase());
         if (!r) throw new RoomError('NO_ROOM', '방이 사라졌습니다');
         const m = r.resume(String(msg?.token ?? ''), socket.id);
+        if (m.replacedSocketId) io.to(m.replacedSocketId).emit('replaced');
         return attach(r, m);
       }),
     );
@@ -116,7 +120,7 @@ export function createServer(config = {}) {
     );
 
     socket.on('disconnect', () => {
-      if (room && memberId && !room.disposed) room.disconnect(memberId);
+      if (room && memberId && !room.disposed) room.disconnect(memberId, socket.id);
     });
   });
 
